@@ -1,0 +1,85 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      - POSTGRES_DB=kubetide
+      - POSTGRES_USER=kubetide
+      - POSTGRES_PASSWORD=kubetide
+    volumes:
+      - kubetide-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kubetide -d kubetide"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  # Shared inventory cache for all backend replicas (Redis protocol; Redis or Valkey work too).
+  dragonfly:
+    image: docker.dragonflydb.io/dragonflydb/dragonfly:v1.23.2
+    command: ["--proactor_threads=2", "--maxmemory=512mb"]
+    ulimits:
+      memlock: -1
+    restart: unless-stopped
+
+  backend:
+    build: .
+    image: kubetide-backend:latest
+    deploy:
+      replicas: 2
+    volumes:
+      # only read once: the old SQLite database copied into PostgreSQL on first start
+      - kubecase-data:/data
+    environment:
+      - PORT=8080
+      - DATABASE_URL=postgres://kubetide:kubetide@postgres:5432/kubetide?sslmode=disable
+      - MIGRATE_FROM_SQLITE=/data/kubecase.db
+      - CACHE_URL=redis://dragonfly:6379/0
+      - JWT_SECRET=change-me-please   # any long random string in real use
+      - ADMIN_USER=admin
+      - ADMIN_PASS=admin
+      # Only k3s / RKE2 (system-upgrade-controller) upgrades are enabled.
+      - KUBETIDE_EXPERIMENTAL_NODEJOB=false
+      # Optional: raises the GitHub API limit used to list k3s / RKE2 releases (60/h anonymous).
+      - GITHUB_TOKEN=${GITHUB_TOKEN:-}
+      # Background reads for lists and dashboards. Upgrade decisions always read live.
+      - INVENTORY_INTERVAL=30s          # nodes / versions per cluster
+      - INVENTORY_STATS_INTERVAL=5m     # pods / metrics / events per cluster
+      - INVENTORY_WORKERS=32            # concurrent cluster reads per replica
+      - MAX_CONCURRENT_UPGRADES=20      # upgrades one replica runs at once
+      # Agent mode: image and the URL agents in clusters use to reach Kubetide
+      # (k3d clusters reach this machine as host.k3d.internal).
+      - AGENT_IMAGE=kubetide-agent:latest
+      - PUBLIC_URL=${PUBLIC_URL:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    expose:
+      - "8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      dragonfly:
+        condition: service_started
+    restart: unless-stopped
+
+  frontend:
+    build: ./web
+    image: kubetide-frontend:latest
+    ports:
+      - "8080:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Builds the agent image only (docker compose --profile agent build agent); it runs in clusters.
+  agent:
+    build:
+      context: .
+      dockerfile: Dockerfile.agent
+    image: kubetide-agent:latest
+    profiles: ["agent"]
+
+volumes:
+  kubecase-data:
+  kubetide-pg:

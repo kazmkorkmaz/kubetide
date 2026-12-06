@@ -1,0 +1,67 @@
+# Development only: a Keycloak (OIDC) and an OpenLDAP with test users, wired into Kubetide.
+#
+#   docker compose -f docker-compose.yml -f deploy/dev/sso/docker-compose.sso.yml up -d --build
+#
+# Keycloak  http://localhost:8081  (admin console: admin / admin)
+#   alice / alice      → kubetide-admins   → admin
+#   bob / bob          → kubetide-viewers  → read-only
+#   mallory / mallory  → no group          → refused
+# OpenLDAP  ldap://localhost:3890  (cn=admin,dc=kubetide,dc=local / admin)
+#   carol / carol      → admin · dave / dave → read-only · erin / erin → refused
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    command:
+      - start-dev
+      - --import-realm
+      - --hostname=http://localhost:8081
+      - --hostname-backchannel-dynamic=true
+    environment:
+      - KC_BOOTSTRAP_ADMIN_USERNAME=admin
+      - KC_BOOTSTRAP_ADMIN_PASSWORD=admin
+    volumes:
+      - ./deploy/dev/sso/keycloak-realm.json:/opt/keycloak/data/import/kubetide-realm.json:ro
+    ports:
+      - "8081:8080"
+    restart: unless-stopped
+
+  openldap:
+    image: osixia/openldap:1.5.0
+    command: ["--copy-service"]
+    environment:
+      - LDAP_ORGANISATION=Kubetide
+      - LDAP_DOMAIN=kubetide.local
+      - LDAP_ADMIN_PASSWORD=admin
+      - LDAP_TLS=false
+    volumes:
+      - ./deploy/dev/sso/ldap-bootstrap.ldif:/container/service/slapd/assets/config/bootstrap/ldif/custom/50-kubetide.ldif:ro
+    ports:
+      - "3890:389"
+    restart: unless-stopped
+
+  backend:
+    environment:
+      - PUBLIC_URL=http://localhost:8080
+      - LDAP_ENABLED=true
+      - LDAP_LABEL=Corporate directory
+      - LDAP_URL=ldap://openldap:389
+      - LDAP_BIND_DN=cn=admin,dc=kubetide,dc=local
+      - LDAP_BIND_PASSWORD=admin
+      - LDAP_USER_BASE_DN=ou=people,dc=kubetide,dc=local
+      - LDAP_GROUP_BASE_DN=ou=groups,dc=kubetide,dc=local
+      - LDAP_ADMIN_GROUPS=kubetide-admins
+      - LDAP_READONLY_GROUPS=kubetide-viewers
+      - OIDC_ENABLED=true
+      - OIDC_LABEL=Keycloak
+      - OIDC_ISSUER=http://localhost:8081/realms/kubetide
+      # the backend reaches Keycloak by its service name; browsers use localhost:8081
+      - OIDC_DISCOVERY_URL=http://keycloak:8080/realms/kubetide
+      - OIDC_CLIENT_ID=kubetide
+      - OIDC_CLIENT_SECRET=kubetide-dev-secret
+      - OIDC_ADMIN_GROUPS=kubetide-admins
+      - OIDC_READONLY_GROUPS=kubetide-viewers
+    depends_on:
+      keycloak:
+        condition: service_started
+      openldap:
+        condition: service_started

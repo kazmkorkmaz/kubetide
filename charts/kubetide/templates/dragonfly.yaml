@@ -1,0 +1,53 @@
+{{- if .Values.dragonfly.enabled }}
+{{- $fullname := include "kubetide.fullname" . -}}
+# Shared inventory cache for the backend replicas. Holds only data Kubetide can re-read from
+# the clusters, so it needs no persistence.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}-dragonfly
+  labels: {{- include "kubetide.labels" . | nindent 4 }}
+    app.kubernetes.io/component: cache
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {{- include "kubetide.selector" (dict "ctx" . "component" "cache") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "kubetide.selector" (dict "ctx" . "component" "cache") | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "kubetide.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: dragonfly
+          image: {{ .Values.dragonfly.image }}
+          args: ["--proactor_threads=2", "--maxmemory={{ .Values.dragonfly.maxMemory }}", "--dir=/data", "--dbfilename="]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          ports:
+            - { name: redis, containerPort: 6379 }
+          readinessProbe:
+            tcpSocket: { port: redis }
+            periodSeconds: 5
+          resources: {{- toYaml .Values.dragonfly.resources | nindent 12 }}
+          volumeMounts:
+            - { name: data, mountPath: /data }
+      volumes:
+        - { name: data, emptyDir: {} }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-dragonfly
+  labels: {{- include "kubetide.labels" . | nindent 4 }}
+    app.kubernetes.io/component: cache
+spec:
+  selector: {{- include "kubetide.selector" (dict "ctx" . "component" "cache") | nindent 4 }}
+  ports:
+    - { name: redis, port: 6379, targetPort: redis }
+{{- end }}

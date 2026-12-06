@@ -1,0 +1,16 @@
+bin/
+dist/
+*.db
+*.db-shm
+*.db-wal
+node_modules/
+web/node_modules/
+.env
+*.log
+
+# local tooling and credentials — never publish
+.claude/
+*.kubeconfig
+kubeconfig
+.register.json
+deploy/dev/*.kubeconfig

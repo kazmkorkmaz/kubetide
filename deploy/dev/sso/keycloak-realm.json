@@ -1,0 +1,57 @@
+{
+  "realm": "kubetide",
+  "enabled": true,
+  "sslRequired": "none",
+  "groups": [
+    { "name": "kubetide-admins" },
+    { "name": "kubetide-viewers" }
+  ],
+  "users": [
+    {
+      "username": "alice", "enabled": true, "emailVerified": true,
+      "email": "alice@kubetide.local", "firstName": "Alice", "lastName": "Admin",
+      "credentials": [{ "type": "password", "value": "alice", "temporary": false }],
+      "groups": ["/kubetide-admins"]
+    },
+    {
+      "username": "bob", "enabled": true, "emailVerified": true,
+      "email": "bob@kubetide.local", "firstName": "Bob", "lastName": "Viewer",
+      "credentials": [{ "type": "password", "value": "bob", "temporary": false }],
+      "groups": ["/kubetide-viewers"]
+    },
+    {
+      "username": "mallory", "enabled": true, "emailVerified": true,
+      "email": "mallory@kubetide.local", "firstName": "Mallory", "lastName": "Outsider",
+      "credentials": [{ "type": "password", "value": "mallory", "temporary": false }]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "kubetide",
+      "name": "Kubetide",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "kubetide-dev-secret",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["http://localhost:8080/api/auth/oidc/callback"],
+      "webOrigins": ["http://localhost:8080"],
+      "attributes": { "pkce.code.challenge.method": "S256", "post.logout.redirect.uris": "http://localhost:8080/*" },
+      "protocolMappers": [
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "full.path": "false",
+            "claim.name": "groups",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ]
+}

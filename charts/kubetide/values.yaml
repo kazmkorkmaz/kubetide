@@ -1,0 +1,190 @@
+# Kubetide Helm chart values.
+# Everything optional is off by default except the bundled PostgreSQL and Dragonfly, which
+# make a highly available install work out of the box. See docs/helm.md.
+
+image:
+  registry: ghcr.io
+  backend:
+    repository: kubetide/kubetide-backend
+    tag: ""            # default: the chart's appVersion
+  frontend:
+    repository: kubetide/kubetide-frontend
+    tag: ""
+  # Image of the in-cluster agent that Kubetide writes into agent manifests (agent mode).
+  agent:
+    repository: kubetide/kubetide-agent
+    tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+# The address users and agents reach Kubetide under, e.g. https://kubetide.example.com.
+# Used for links in notifications, the OIDC callback and agent manifests.
+publicURL: ""
+
+# Kubernetes cluster DNS domain (the frontend proxies to the backend by its full name).
+clusterDomain: cluster.local
+
+# ── authentication ──────────────────────────────────────────────────────────
+auth:
+  # Signs sessions. Empty: a random value is generated once and kept across upgrades.
+  jwtSecret: ""
+  # Use a Secret you manage instead of the one the chart creates. Keys read from it:
+  #   jwt-secret, admin-password, readonly-password, ldap-bind-password,
+  #   oidc-client-secret, postgres-password (bundled PostgreSQL), database-url (external)
+  existingSecret: ""
+
+  # Built-in accounts. Turn off once LDAP or OIDC works.
+  local:
+    enabled: true
+    adminUser: admin
+    adminPassword: ""     # empty: generated — read it with the command in the install notes
+    # optional built-in read-only account
+    readOnlyUser: ""
+    readOnlyPassword: ""
+
+  # LDAP / Active Directory login (username + password on the login page).
+  ldap:
+    enabled: false
+    label: "Corporate directory"
+    url: ""                       # ldaps://ldap.corp.local:636 or ldap://ldap.corp.local:389
+    startTLS: false
+    insecureSkipVerify: false
+    caCert: ""                    # PEM of the directory's CA, if not publicly trusted
+    bindDN: ""                    # service account that searches users and groups
+    bindPassword: ""
+    userBaseDN: ""                # ou=people,dc=corp,dc=local
+    userFilter: ""                # default matches uid, sAMAccountName or userPrincipalName
+    usernameAttr: ""              # default uid (sAMAccountName on AD works through the filter)
+    displayNameAttr: ""           # default cn
+    emailAttr: ""                 # default mail
+    groupBaseDN: ""               # optional group search; memberOf is always read
+    groupFilter: ""
+    groupNameAttr: ""             # default cn
+    # Group → role. Members of adminGroups are admins; of readOnlyGroups read-only.
+    # readOnlyGroups empty: every other directory user gets read-only access.
+    adminGroups: []               # [kubetide-admins]
+    readOnlyGroups: []            # [kubetide-viewers]
+
+  # OpenID Connect single sign-on: Keycloak, Microsoft Entra ID, Okta, Dex, Authentik…
+  oidc:
+    enabled: false
+    label: "SSO"
+    issuer: ""                    # https://sso.corp.local/realms/ops
+    discoveryURL: ""              # only if Kubetide reaches the issuer under another address
+    clientID: ""
+    clientSecret: ""
+    redirectURL: ""               # default: <publicURL>/api/auth/oidc/callback
+    scopes: []                    # default: openid, profile, email (add "groups" if your provider needs it)
+    usernameClaim: ""             # default preferred_username
+    groupsClaim: ""               # default groups (Keycloak realm/client roles are added too)
+    insecureSkipVerify: false
+    caCert: ""
+    adminGroups: []
+    readOnlyGroups: []
+
+# ── database ────────────────────────────────────────────────────────────────
+# Pick one: the bundled PostgreSQL, an external PostgreSQL, or (neither) SQLite.
+# SQLite limits Kubetide to a single replica.
+postgresql:
+  enabled: true
+  image: postgres:16-alpine
+  database: kubetide
+  username: kubetide
+  password: ""                    # empty: generated
+  persistence:
+    size: 8Gi
+    storageClass: ""
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 1Gi }
+
+externalDatabase:
+  # postgres://user:password@host:5432/kubetide?sslmode=require
+  url: ""
+  # or read it from the "database-url" key of auth.existingSecret / this Secret:
+  existingSecret: ""
+  existingSecretKey: database-url
+
+sqlite:
+  persistence:
+    size: 1Gi
+    storageClass: ""
+
+# ── shared cache ────────────────────────────────────────────────────────────
+# Several replicas share cluster inventory through a Redis-protocol cache. Without one each
+# replica keeps its own in-memory cache (fine for one replica, more API reads for several).
+dragonfly:
+  enabled: true
+  image: docker.dragonflydb.io/dragonflydb/dragonfly:v1.23.2
+  maxMemory: 512mb
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 768Mi }
+
+externalCache:
+  url: ""                         # redis://:password@redis.corp.local:6379/0 (Redis, Valkey, Dragonfly)
+
+# ── backend (API, upgrade engine, inventory) ────────────────────────────────
+backend:
+  replicas: 2                     # forced to 1 with SQLite
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 1Gi }
+  inventory:
+    interval: 30s                 # nodes and versions per cluster
+    statsInterval: 5m             # pods, workloads, risks per cluster
+    workers: 32
+  maxConcurrentUpgrades: 20       # per replica
+  # extra environment, e.g. HTTPS_PROXY / NO_PROXY or GITHUB_TOKEN
+  extraEnv: []
+  extraEnvFrom: []
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+
+frontend:
+  replicas: 2
+  resources:
+    requests: { cpu: 20m, memory: 32Mi }
+    limits: { memory: 128Mi }
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+service:
+  type: ClusterIP
+  port: 80
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+    # agents keep a WebSocket open; raise proxy timeouts, e.g. for ingress-nginx:
+    # nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    # nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+  hosts:
+    - host: kubetide.example.com
+  tls: []
+  #  - secretName: kubetide-tls
+  #    hosts: [kubetide.example.com]
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile: { type: RuntimeDefault }
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities: { drop: [ALL] }

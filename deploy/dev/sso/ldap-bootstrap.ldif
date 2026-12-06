@@ -1,0 +1,41 @@
+dn: ou=people,dc=kubetide,dc=local
+objectClass: organizationalUnit
+ou: people
+
+dn: ou=groups,dc=kubetide,dc=local
+objectClass: organizationalUnit
+ou: groups
+
+dn: uid=carol,ou=people,dc=kubetide,dc=local
+objectClass: inetOrgPerson
+uid: carol
+cn: Carol Admin
+sn: Admin
+mail: carol@kubetide.local
+userPassword: carol
+
+dn: uid=dave,ou=people,dc=kubetide,dc=local
+objectClass: inetOrgPerson
+uid: dave
+cn: Dave Viewer
+sn: Viewer
+mail: dave@kubetide.local
+userPassword: dave
+
+dn: uid=erin,ou=people,dc=kubetide,dc=local
+objectClass: inetOrgPerson
+uid: erin
+cn: Erin Outsider
+sn: Outsider
+mail: erin@kubetide.local
+userPassword: erin
+
+dn: cn=kubetide-admins,ou=groups,dc=kubetide,dc=local
+objectClass: groupOfNames
+cn: kubetide-admins
+member: uid=carol,ou=people,dc=kubetide,dc=local
+
+dn: cn=kubetide-viewers,ou=groups,dc=kubetide,dc=local
+objectClass: groupOfNames
+cn: kubetide-viewers
+member: uid=dave,ou=people,dc=kubetide,dc=local

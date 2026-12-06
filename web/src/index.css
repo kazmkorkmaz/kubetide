@@ -1,0 +1,155 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg-base:    #07090f;
+  --bg-surface: #0d1117;
+  --bg-card:    #111827;
+  --bg-hover:   #161f30;
+  --border:     #1f2937;
+  --border-mid: #374151;
+  --accent:     #6366f1;
+  --accent-dim: rgba(99,102,241,0.15);
+}
+
+* { scrollbar-width: thin; scrollbar-color: #1f2937 transparent; }
+*::-webkit-scrollbar { width: 6px; height: 6px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb { background: #1f2937; border-radius: 3px; }
+
+body {
+  font-family: 'Inter', system-ui, sans-serif;
+  background-color: var(--bg-base);
+  color: #e2e8f0;
+  -webkit-font-smoothing: antialiased;
+}
+
+@layer components {
+  /* Buttons */
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-all disabled:opacity-40 disabled:cursor-not-allowed select-none;
+  }
+  .btn-primary {
+    @apply btn bg-indigo-600 text-white hover:bg-indigo-500 active:scale-95;
+  }
+  .btn-secondary {
+    @apply btn bg-[#1f2937] text-slate-200 hover:bg-[#374151] border border-[#374151] active:scale-95;
+  }
+  .btn-ghost {
+    @apply btn text-slate-400 hover:text-white hover:bg-[#1f2937] active:scale-95;
+  }
+  .btn-danger {
+    @apply btn bg-red-600/20 text-red-400 hover:bg-red-600 hover:text-white border border-red-700/50 active:scale-95;
+  }
+  .btn-success {
+    @apply btn bg-emerald-600/20 text-emerald-400 hover:bg-emerald-600 hover:text-white border border-emerald-700/50 active:scale-95;
+  }
+  .btn-sm { @apply px-3 py-1.5 text-xs; }
+  .btn-xs { @apply px-2 py-1 text-xs; }
+
+  /* Cards */
+  .card {
+    @apply rounded-2xl border border-[#1f2937] bg-[#111827] p-6;
+  }
+  .card-sm {
+    @apply rounded-xl border border-[#1f2937] bg-[#111827] p-4;
+  }
+  .card-hover {
+    @apply card cursor-pointer hover:border-[#374151] hover:bg-[#161f30] transition-all duration-200;
+  }
+
+  /* Form inputs */
+  .input {
+    @apply w-full rounded-lg border border-[#374151] bg-[#1f2937] px-3 py-2 text-sm text-slate-100 placeholder-slate-500
+           focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500/50 transition-colors;
+  }
+  .input-sm { @apply text-xs px-2.5 py-1.5; }
+  .label { @apply block text-xs font-medium text-slate-400 mb-1.5 uppercase tracking-wide; }
+
+  /* Badges */
+  .badge { @apply inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium border; }
+  .badge-green  { @apply badge bg-emerald-900/30 text-emerald-400 border-emerald-800/50; }
+  .badge-red    { @apply badge bg-red-900/30 text-red-400 border-red-800/50; }
+  .badge-yellow { @apply badge bg-amber-900/30 text-amber-400 border-amber-800/50; }
+  .badge-blue   { @apply badge bg-blue-900/30 text-blue-400 border-blue-800/50; }
+  .badge-purple { @apply badge bg-indigo-900/30 text-indigo-400 border-indigo-800/50; }
+  .badge-gray   { @apply badge bg-slate-800 text-slate-400 border-slate-700; }
+
+  /* Tables */
+  .table { @apply w-full text-sm; }
+  .table th { @apply text-left text-xs font-medium text-slate-500 uppercase tracking-wide pb-3 border-b border-[#1f2937]; }
+  .table td { @apply py-3 border-b border-[#111827] text-slate-300; }
+  .table tr:last-child td { @apply border-0; }
+  .table tr:hover td { @apply bg-[#161f30]; }
+}
+
+/* Log viewer */
+.log-line {
+  font-family: 'JetBrains Mono', 'Fira Code', monospace;
+  font-size: 0.72rem;
+  line-height: 1.7;
+  padding: 1px 0;
+}
+
+/* Gradient ring for status */
+.ring-connected { box-shadow: 0 0 0 2px #10b981; }
+.ring-disconnected { box-shadow: 0 0 0 2px #374151; }
+.ring-error { box-shadow: 0 0 0 2px #ef4444; }
+
+/* Animated pulse for active upgrades */
+@keyframes pulse-glow {
+  0%, 100% { box-shadow: 0 0 8px rgba(99,102,241,0.4); }
+  50% { box-shadow: 0 0 20px rgba(99,102,241,0.8); }
+}
+.pulse-glow { animation: pulse-glow 2s ease-in-out infinite; }
+
+/* Page header gradient line */
+.page-header-line {
+  background: linear-gradient(90deg, #6366f1, transparent);
+  height: 1px;
+}
+
+/* Kubetide login animations */
+@keyframes wave-scroll {
+  0%   { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+@keyframes ship-bob {
+  0%, 100% { transform: translateY(0px); }
+  50%       { transform: translateY(-7px); }
+}
+@keyframes ship-bob-b {
+  0%, 100% { transform: translateY(-3px); }
+  50%       { transform: translateY(4px); }
+}
+@keyframes ship-bob-c {
+  0%, 100% { transform: translateY(-5px); }
+  50%       { transform: translateY(2px); }
+}
+@keyframes tide-float {
+  0%, 100% { transform: translateY(0px);  }
+  50%       { transform: translateY(-10px); }
+}
+@keyframes star-pulse {
+  0%, 100% { opacity: 0.2; }
+  50%       { opacity: 0.9; }
+}
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(20px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.wave-scroll      { animation: wave-scroll 10s linear infinite; }
+.wave-scroll-slow { animation: wave-scroll 16s linear infinite; }
+.wave-scroll-vslow{ animation: wave-scroll 24s linear infinite; }
+.ship-a { animation: ship-bob   3.2s ease-in-out infinite; }
+.ship-b { animation: ship-bob-b 2.8s ease-in-out infinite; }
+.ship-c { animation: ship-bob-c 3.8s ease-in-out infinite; }
+.tide-float { animation: tide-float 6s ease-in-out infinite; }
+.login-fade-1 { animation: fade-up 0.6s ease both; }
+.login-fade-2 { animation: fade-up 0.6s 0.15s ease both; }
+.login-fade-3 { animation: fade-up 0.6s 0.3s ease both; }
+
+/* Read-only users don't see controls that change things (the API refuses them anyway). */
+body.readonly .admin-only { display: none !important; }

@@ -1,0 +1,14 @@
+web
+dist
+bin
+deploy
+charts
+docs
+.github
+*.db
+*.db-shm
+*.db-wal
+*.log
+.env
+.claude
+*.kubeconfig

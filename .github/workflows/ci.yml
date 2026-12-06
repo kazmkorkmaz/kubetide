@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: test -z "$(gofmt -l cmd internal | tee /dev/stderr)"
+      - run: go vet ./...
+      - run: go test -race ./internal/...
+      - run: go build ./cmd/...
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm run build
+
+  chart:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - run: helm lint charts/kubetide
+      - name: render every topology
+        run: |
+          helm template t charts/kubetide >/dev/null
+          helm template t charts/kubetide --set postgresql.enabled=false --set dragonfly.enabled=false >/dev/null
+          helm template t charts/kubetide --set postgresql.enabled=false --set externalDatabase.url=postgres://u:p@db/k \
+            --set dragonfly.enabled=false --set externalCache.url=redis://r:6379/0 >/dev/null
+          helm template t charts/kubetide --set publicURL=https://kt.example.com \
+            --set auth.ldap.enabled=true --set auth.ldap.url=ldaps://ldap:636 --set auth.ldap.userBaseDN=dc=x \
+            --set auth.oidc.enabled=true --set auth.oidc.issuer=https://sso/realms/x --set auth.oidc.clientID=kubetide >/dev/null
+
+  images:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: backend
+        uses: docker/build-push-action@v6
+        with: { context: ., file: Dockerfile, push: false }
+      - name: frontend
+        uses: docker/build-push-action@v6
+        with: { context: web, push: false }
+      - name: agent
+        uses: docker/build-push-action@v6
+        with: { context: ., file: Dockerfile.agent, push: false }

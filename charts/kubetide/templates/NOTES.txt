@@ -1,0 +1,35 @@
+Kubetide {{ .Chart.AppVersion }} is installed.
+
+{{- $url := include "kubetide.publicURL" . }}
+{{- if $url }}
+
+Open {{ $url }}
+{{- else }}
+
+Reach it with:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "kubetide.fullname" . }} 8080:{{ .Values.service.port }}
+and open http://localhost:8080 (set publicURL or an ingress for notifications, SSO and agents).
+{{- end }}
+
+Sign-in:
+{{- if .Values.auth.local.enabled }}
+  local admin "{{ .Values.auth.local.adminUser }}" — password:
+    kubectl -n {{ .Release.Namespace }} get secret {{ include "kubetide.secretName" . }} -o jsonpath='{.data.admin-password}' | base64 -d; echo
+{{- end }}
+{{- if .Values.auth.ldap.enabled }}
+  LDAP:  {{ .Values.auth.ldap.url }}  (admins: {{ join ", " .Values.auth.ldap.adminGroups | default "none" }})
+{{- end }}
+{{- if .Values.auth.oidc.enabled }}
+  OIDC:  {{ .Values.auth.oidc.issuer }}  — register the redirect URI {{ default (printf "%s/api/auth/oidc/callback" $url) .Values.auth.oidc.redirectURL }}
+{{- end }}
+
+Storage: {{ include "kubetide.dbMode" . }} · cache: {{ if include "kubetide.cacheURL" . }}shared ({{ ternary "bundled Dragonfly" "external" .Values.dragonfly.enabled }}){{ else }}in-memory per replica{{ end }} · backend replicas: {{ include "kubetide.backendReplicas" . }}
+{{- if and (eq (include "kubetide.dbMode" .) "sqlite") (gt (int .Values.backend.replicas) 1) }}
+
+NOTE: SQLite allows a single backend replica; backend.replicas={{ .Values.backend.replicas }} was reduced to 1.
+      Enable postgresql or set externalDatabase.url for high availability.
+{{- end }}
+{{- if and (gt (int (include "kubetide.backendReplicas" .)) 1) (not (include "kubetide.cacheURL" .)) }}
+
+NOTE: several replicas without a shared cache each read every cluster — enable dragonfly or set externalCache.url.
+{{- end }}

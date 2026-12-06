@@ -1,0 +1,228 @@
+{{- $fullname := include "kubetide.fullname" . -}}
+{{- $secret := include "kubetide.secretName" . -}}
+{{- $db := include "kubetide.dbMode" . -}}
+{{- $ldap := .Values.auth.ldap -}}
+{{- $oidc := .Values.auth.oidc -}}
+{{- if and (not .Values.auth.local.enabled) (not $ldap.enabled) (not $oidc.enabled) }}
+{{- fail "auth: enable at least one login method (auth.local, auth.ldap or auth.oidc)" }}
+{{- end }}
+{{- if and $oidc.enabled (not (or $oidc.redirectURL (include "kubetide.publicURL" .))) }}
+{{- fail "auth.oidc: set publicURL (or ingress.hosts, or auth.oidc.redirectURL) so the identity provider can send users back" }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}-backend
+  labels: {{- include "kubetide.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backend
+spec:
+  replicas: {{ include "kubetide.backendReplicas" . }}
+  {{- if eq $db "sqlite" }}
+  strategy: { type: Recreate }   # SQLite: one process owns the database file
+  {{- end }}
+  selector:
+    matchLabels: {{- include "kubetide.selector" (dict "ctx" . "component" "backend") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "kubetide.selector" (dict "ctx" . "component" "backend") | nindent 8 }}
+      annotations:
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+        {{- with .Values.backend.podAnnotations }}{{ toYaml . | nindent 8 }}{{ end }}
+    spec:
+      serviceAccountName: {{ include "kubetide.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+      containers:
+        - name: backend
+          image: {{ include "kubetide.image" (dict "ctx" . "which" "backend") }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext: {{- toYaml .Values.securityContext | nindent 12 }}
+          ports:
+            - { name: http, containerPort: 8080 }
+          env:
+            - { name: PORT, value: "8080" }
+            # identity of this replica (leases, job ownership, agent tunnel forwarding)
+            - name: REPLICA_ID
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+            - name: POD_IP
+              valueFrom: { fieldRef: { fieldPath: status.podIP } }
+            - name: JWT_SECRET
+              valueFrom: { secretKeyRef: { name: {{ $secret }}, key: jwt-secret } }
+            - { name: PUBLIC_URL, value: {{ include "kubetide.publicURL" . | quote }} }
+            - { name: AGENT_IMAGE, value: {{ include "kubetide.image" (dict "ctx" . "which" "agent") | quote }} }
+            - { name: KUBETIDE_EXPERIMENTAL_NODEJOB, value: "false" }
+            # database
+            {{- if eq $db "postgres" }}
+            - name: PG_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ $secret }}, key: postgres-password } }
+            - name: DATABASE_URL
+              value: {{ printf "postgres://%s:$(PG_PASSWORD)@%s-postgresql:5432/%s?sslmode=disable" .Values.postgresql.username $fullname .Values.postgresql.database | quote }}
+            {{- else if eq $db "external" }}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ default $secret .Values.externalDatabase.existingSecret }}
+                  key: {{ .Values.externalDatabase.existingSecretKey }}
+            {{- else }}
+            - { name: DATABASE_URL, value: /data/kubetide.db }
+            {{- end }}
+            - { name: CACHE_URL, value: {{ include "kubetide.cacheURL" . | quote }} }
+            - { name: INVENTORY_INTERVAL, value: {{ .Values.backend.inventory.interval | quote }} }
+            - { name: INVENTORY_STATS_INTERVAL, value: {{ .Values.backend.inventory.statsInterval | quote }} }
+            - { name: INVENTORY_WORKERS, value: {{ .Values.backend.inventory.workers | quote }} }
+            - { name: MAX_CONCURRENT_UPGRADES, value: {{ .Values.backend.maxConcurrentUpgrades | quote }} }
+            # local accounts
+            - { name: LOCAL_AUTH_ENABLED, value: {{ .Values.auth.local.enabled | quote }} }
+            {{- if .Values.auth.local.enabled }}
+            - { name: ADMIN_USER, value: {{ .Values.auth.local.adminUser | quote }} }
+            - name: ADMIN_PASS
+              valueFrom: { secretKeyRef: { name: {{ $secret }}, key: admin-password } }
+            {{- with .Values.auth.local.readOnlyUser }}
+            - { name: READONLY_USER, value: {{ . | quote }} }
+            - name: READONLY_PASS
+              valueFrom: { secretKeyRef: { name: {{ $secret }}, key: readonly-password } }
+            {{- end }}
+            {{- end }}
+            {{- if $ldap.enabled }}
+            # LDAP
+            - { name: LDAP_ENABLED, value: "true" }
+            - { name: LDAP_LABEL, value: {{ $ldap.label | quote }} }
+            - { name: LDAP_URL, value: {{ required "auth.ldap.url is required" $ldap.url | quote }} }
+            - { name: LDAP_START_TLS, value: {{ $ldap.startTLS | quote }} }
+            - { name: LDAP_INSECURE_SKIP_VERIFY, value: {{ $ldap.insecureSkipVerify | quote }} }
+            {{- if $ldap.caCert }}
+            - { name: LDAP_CA_FILE, value: /etc/kubetide/ca/ldap-ca.crt }
+            {{- end }}
+            - { name: LDAP_BIND_DN, value: {{ $ldap.bindDN | quote }} }
+            - name: LDAP_BIND_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ $secret }}, key: ldap-bind-password, optional: true } }
+            - { name: LDAP_USER_BASE_DN, value: {{ required "auth.ldap.userBaseDN is required" $ldap.userBaseDN | quote }} }
+            {{- range $k, $v := dict "LDAP_USER_FILTER" $ldap.userFilter "LDAP_USERNAME_ATTR" $ldap.usernameAttr "LDAP_DISPLAY_NAME_ATTR" $ldap.displayNameAttr "LDAP_EMAIL_ATTR" $ldap.emailAttr "LDAP_GROUP_BASE_DN" $ldap.groupBaseDN "LDAP_GROUP_FILTER" $ldap.groupFilter "LDAP_GROUP_NAME_ATTR" $ldap.groupNameAttr }}
+            {{- if $v }}
+            - { name: {{ $k }}, value: {{ $v | quote }} }
+            {{- end }}
+            {{- end }}
+            - { name: LDAP_ADMIN_GROUPS, value: {{ join "," $ldap.adminGroups | quote }} }
+            - { name: LDAP_READONLY_GROUPS, value: {{ join "," $ldap.readOnlyGroups | quote }} }
+            {{- end }}
+            {{- if $oidc.enabled }}
+            # OpenID Connect
+            - { name: OIDC_ENABLED, value: "true" }
+            - { name: OIDC_LABEL, value: {{ $oidc.label | quote }} }
+            - { name: OIDC_ISSUER, value: {{ required "auth.oidc.issuer is required" $oidc.issuer | quote }} }
+            - { name: OIDC_CLIENT_ID, value: {{ required "auth.oidc.clientID is required" $oidc.clientID | quote }} }
+            - name: OIDC_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: {{ $secret }}, key: oidc-client-secret, optional: true } }
+            {{- range $k, $v := dict "OIDC_DISCOVERY_URL" $oidc.discoveryURL "OIDC_REDIRECT_URL" $oidc.redirectURL "OIDC_USERNAME_CLAIM" $oidc.usernameClaim "OIDC_GROUPS_CLAIM" $oidc.groupsClaim }}
+            {{- if $v }}
+            - { name: {{ $k }}, value: {{ $v | quote }} }
+            {{- end }}
+            {{- end }}
+            {{- with $oidc.scopes }}
+            - { name: OIDC_SCOPES, value: {{ join "," . | quote }} }
+            {{- end }}
+            - { name: OIDC_INSECURE_SKIP_VERIFY, value: {{ $oidc.insecureSkipVerify | quote }} }
+            {{- if $oidc.caCert }}
+            - { name: OIDC_CA_FILE, value: /etc/kubetide/ca/oidc-ca.crt }
+            {{- end }}
+            - { name: OIDC_ADMIN_GROUPS, value: {{ join "," $oidc.adminGroups | quote }} }
+            - { name: OIDC_READONLY_GROUPS, value: {{ join "," $oidc.readOnlyGroups | quote }} }
+            {{- end }}
+            {{- with .Values.backend.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- with .Values.backend.extraEnvFrom }}
+          envFrom: {{- toYaml . | nindent 12 }}
+          {{- end }}
+          readinessProbe:
+            httpGet: { path: /api/health, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /api/health, port: http }
+            initialDelaySeconds: 20
+            periodSeconds: 15
+          resources: {{- toYaml .Values.backend.resources | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            {{- if eq $db "sqlite" }}
+            - { name: data, mountPath: /data }
+            {{- end }}
+            {{- if or (and $ldap.enabled $ldap.caCert) (and $oidc.enabled $oidc.caCert) }}
+            - { name: ca, mountPath: /etc/kubetide/ca, readOnly: true }
+            {{- end }}
+      volumes:
+        - { name: tmp, emptyDir: {} }
+        {{- if eq $db "sqlite" }}
+        - name: data
+          persistentVolumeClaim: { claimName: {{ $fullname }}-data }
+        {{- end }}
+        {{- if or (and $ldap.enabled $ldap.caCert) (and $oidc.enabled $oidc.caCert) }}
+        - name: ca
+          configMap: { name: {{ $fullname }}-ca }
+        {{- end }}
+      {{- with .Values.backend.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.backend.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if .Values.backend.affinity }}
+      affinity: {{- toYaml .Values.backend.affinity | nindent 8 }}
+      {{- else }}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels: {{- include "kubetide.selector" (dict "ctx" . "component" "backend") | nindent 20 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-backend
+  labels: {{- include "kubetide.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backend
+spec:
+  selector: {{- include "kubetide.selector" (dict "ctx" . "component" "backend") | nindent 4 }}
+  ports:
+    - { name: http, port: 8080, targetPort: http }
+{{- if eq $db "sqlite" }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $fullname }}-data
+  labels: {{- include "kubetide.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .Values.sqlite.persistence.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.sqlite.persistence.size }}
+{{- end }}
+{{- if and .Values.backend.podDisruptionBudget.enabled (gt (int (include "kubetide.backendReplicas" .)) 1) }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $fullname }}-backend
+  labels: {{- include "kubetide.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.backend.podDisruptionBudget.minAvailable }}
+  selector:
+    matchLabels: {{- include "kubetide.selector" (dict "ctx" . "component" "backend") | nindent 6 }}
+{{- end }}

@@ -1,0 +1,12 @@
+apiVersion: v2
+name: kubetide
+description: Upgrade fleets of k3s and RKE2 clusters safely — approvals, waves, health checks and upgrade intelligence.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.25.0-0"
+home: https://github.com/kubetide/kubetide
+sources:
+  - https://github.com/kubetide/kubetide
+keywords: [kubernetes, k3s, rke2, upgrade, fleet, system-upgrade-controller]
+license: Apache-2.0
