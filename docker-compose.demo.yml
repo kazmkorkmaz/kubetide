@@ -1,0 +1,126 @@
+# Self-contained demo: Kubetide plus two small k3s clusters, registered automatically.
+#
+#   docker compose -f docker-compose.demo.yml up -d --build
+#   open http://localhost:8080  (admin / admin)
+#
+# Needs only Docker. The clusters run as privileged containers (k3s in Docker).
+# Stop with `docker compose -f docker-compose.demo.yml down` (add -v to also delete the data).
+# See docs/frontend-dev.md for working on the UI with hot reload.
+name: kubetide-demo
+
+x-k3s: &k3s
+  # k3s runs as /bin/k3s under Docker's init, not as PID 1, so that system-upgrade-controller
+  # can replace the binary — see deploy/demo/k3s-entrypoint.sh.
+  init: true
+  entrypoint: ["/bin/sh", "/k3s-entrypoint.sh"]
+  privileged: true
+  tmpfs:
+    - /run
+    - /var/run
+  ulimits:
+    nproc: 65535
+    nofile:
+      soft: 65535
+      hard: 65535
+  # k3s-upgrade replaces /bin/k3s and stops k3s; the restart brings up the new version
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      - POSTGRES_DB=kubetide
+      - POSTGRES_USER=kubetide
+      - POSTGRES_PASSWORD=kubetide
+    volumes:
+      - pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kubetide -d kubetide"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  backend:
+    build: .
+    environment:
+      - PORT=8080
+      - DATABASE_URL=postgres://kubetide:kubetide@postgres:5432/kubetide?sslmode=disable
+      - JWT_SECRET=demo-only-not-a-secret
+      - ADMIN_USER=admin
+      - ADMIN_PASS=admin
+      # the two clusters below are added by the register service instead of fake example data
+      - SEED_DEMO_DATA=false
+      - KUBETIDE_EXPERIMENTAL_NODEJOB=false
+      - GITHUB_TOKEN=${GITHUB_TOKEN:-}
+      - INVENTORY_INTERVAL=15s
+      - INVENTORY_STATS_INTERVAL=1m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build: ./web
+    ports:
+      - "${DEMO_PORT:-8080}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Cluster "demo-dev": one k3s node, one minor version behind demo-prod's target
+  k3s-dev:
+    <<: *k3s
+    image: rancher/k3s:v1.32.8-k3s1
+    hostname: demo-dev
+    command: server --tls-san k3s-dev --disable traefik
+    environment:
+      - K3S_KUBECONFIG_OUTPUT=/output/kubeconfig.yaml
+      - K3S_KUBECONFIG_MODE=644
+    volumes:
+      - ./deploy/demo/k3s-entrypoint.sh:/k3s-entrypoint.sh:ro
+      - k3s-dev:/var/lib/rancher/k3s
+      - kubeconfig-dev:/output
+
+  # Cluster "demo-prod": one k3s node on an older release, so upgrades are offered
+  k3s-prod:
+    <<: *k3s
+    image: rancher/k3s:v1.31.12-k3s1
+    hostname: demo-prod
+    command: server --tls-san k3s-prod --disable traefik
+    environment:
+      - K3S_KUBECONFIG_OUTPUT=/output/kubeconfig.yaml
+      - K3S_KUBECONFIG_MODE=644
+    volumes:
+      - ./deploy/demo/k3s-entrypoint.sh:/k3s-entrypoint.sh:ro
+      - k3s-prod:/var/lib/rancher/k3s
+      - kubeconfig-prod:/output
+
+  # One-shot: adds both clusters to Kubetide (skipped when already added)
+  register:
+    image: rancher/k3s:v1.32.8-k3s1
+    entrypoint: ["sh", "/register.sh"]
+    environment:
+      - KUBETIDE_URL=http://backend:8080
+      - ADMIN_USER=admin
+      - ADMIN_PASS=admin
+    volumes:
+      - ./deploy/demo/register.sh:/register.sh:ro
+      - kubeconfig-dev:/kubeconfig/dev:ro
+      - kubeconfig-prod:/kubeconfig/prod:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+      k3s-dev:
+        condition: service_started
+      k3s-prod:
+        condition: service_started
+    restart: "no"
+
+volumes:
+  pg:
+  k3s-dev:
+  k3s-prod:
+  kubeconfig-dev:
+  kubeconfig-prod:

@@ -47,6 +47,9 @@ type Config struct {
 	ReadOnlyUser string
 	ReadOnlyPass string
 
+	// SeedDemoData fills an empty database with example clusters and upgrade history.
+	SeedDemoData bool
+
 	LDAP auth.LDAPConfig
 	OIDC auth.OIDCConfig
 }
@@ -72,6 +75,7 @@ func Load() *Config {
 	cfg.InternalSecret = getSecret("INTERNAL_SECRET", cfg.JWTSecret)
 
 	cfg.LocalAuth = getBool("LOCAL_AUTH_ENABLED", true)
+	cfg.SeedDemoData = getBool("SEED_DEMO_DATA", true)
 	cfg.ReadOnlyUser = os.Getenv("READONLY_USER")
 	cfg.ReadOnlyPass = getSecret("READONLY_PASS", "")
 

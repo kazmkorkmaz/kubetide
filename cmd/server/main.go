@@ -46,8 +46,10 @@ func main() {
 		log.Printf("database: SQLite %s (single replica only — set DATABASE_URL=postgres://… to run several)", cfg.DatabaseURL)
 	}
 	// seed demo data if DB is empty
-	if err := seed.Run(db); err != nil {
-		log.Printf("warn: seed failed: %v", err)
+	if cfg.SeedDemoData {
+		if err := seed.Run(db); err != nil {
+			log.Printf("warn: seed failed: %v", err)
+		}
 	}
 	db.ReleaseLease("startup", startupID)
 

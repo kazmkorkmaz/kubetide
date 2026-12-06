@@ -54,6 +54,9 @@ Try LDAP and Keycloak logins with test users:
 make sso-up      # Keycloak on :8081, OpenLDAP on :3890 — users in deploy/dev/sso/docker-compose.sso.yml
 ```
 
+Just want to look around? `docker compose -f docker-compose.demo.yml up -d --build` starts
+Kubetide with two k3s clusters already added — see [docs/frontend-dev.md](docs/frontend-dev.md).
+
 ### Kubernetes (Helm)
 
 ```bash
@@ -94,6 +97,7 @@ manifest it shows ([docs/agent-mode.md](docs/agent-mode.md)).
 | [Operations](docs/operations.md) | High availability, air-gapped installs, proxies, audit, notifications |
 | [Agent mode](docs/agent-mode.md) | Managing clusters behind NAT and firewalls |
 | [Development](docs/development.md) | Building, testing, project layout |
+| [Frontend development](docs/frontend-dev.md) | Demo stack with two clusters, UI hot reload |
 
 ## Security
 

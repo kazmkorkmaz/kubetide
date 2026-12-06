@@ -23,6 +23,7 @@ retention — live in the database and are edited under **Settings** (see
 | `DATABASE_URL` | `kubecase.db` | `postgres://user:pass@host:5432/db?sslmode=require` or a SQLite file path. SQLite allows one replica only. |
 | `DB_PATH` | — | Older name of `DATABASE_URL` for a SQLite file. |
 | `MIGRATE_FROM_SQLITE` | — | Path of a SQLite database to copy into an *empty* PostgreSQL database on first start. |
+| `SEED_DEMO_DATA` | `true` | Fill an *empty* database with example clusters and upgrade history. The example clusters are not reachable. |
 | `CACHE_URL` | — | `redis://[:password@]host:6379/0` — Dragonfly, Redis or Valkey shared by the replicas. Empty: in-memory cache per replica. |
 
 ## Inventory and upgrades
