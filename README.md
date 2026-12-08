@@ -39,7 +39,7 @@ left to Rancher.
 ### Docker Compose
 
 ```bash
-git clone https://github.com/kubetide/kubetide.git
+git clone https://github.com/kazmkorkmaz/kubetide
 cd kubetide
 docker compose up -d --build
 ```
